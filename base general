@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control de Pagos - Seguridad Máxima</title>
+    <style>
+        :root { --primary: #2c3e50; --success: #27ae60; --danger: #e74c3c; --accent: #3498db; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f7f6; margin: 0; padding: 20px; }
+        .container { max-width: 950px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        h2 { color: var(--primary); margin-top: 0; border-left: 5px solid var(--accent); padding-left: 15px; }
+        .form-container { display: grid; grid-template-columns: 2fr 1fr 1.5fr auto; gap: 10px; background: #f9f9f9; padding: 20px; border-radius: 8px; margin-bottom: 25px; }
+        label { display: block; font-size: 11px; color: #666; margin-bottom: 5px; font-weight: bold; }
+        input { padding: 10px; border: 1px solid #ddd; border-radius: 5px; width: 100%; box-sizing: border-box; }
+        button { padding: 10px 20px; cursor: pointer; border: none; border-radius: 5px; font-weight: bold; transition: 0.2s; }
+        .btn-add { background: var(--success); color: white; align-self: end; height: 40px; }
+        .btn-print { background: var(--primary); color: white; margin-top: 20px; display: flex; align-items: center; gap: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th { background: #f8f9fa; color: var(--primary); text-align: left; padding: 12px; font-size: 13px; border-bottom: 2px solid #dee2e6; }
+        td { padding: 12px; border-bottom: 1px solid #eee; font-size: 14px; color: #333; }
+        .delete-btn { background: transparent; color: var(--danger); border: 1px solid var(--danger); padding: 4px 8px; border-radius: 4px; font-size: 11px; }
+        .timestamp { font-size: 10px; color: #aaa; }
+        @media print { .form-container, .delete-btn, .btn-print, .no-print { display: none !important; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>💰 Registro de Pagos Cobrados</h2>
+    <div class="form-container">
+        <div>
+            <label>CLIENTE</label>
+            <input type="text" id="cliente" placeholder="Nombre completo">
+        </div>
+        <div>
+            <label>MONTO</label>
+            <input type="number" id="monto" placeholder="0.00">
+        </div>
+        <div>
+            <label>FECHA (Clic para cambiar)</label>
+            <input type="date" id="fechaPago" readonly onclick="validarCambioFecha()">
+        </div>
+        <button class="btn-add" onclick="registrarYProcesar()">+ Registrar Pago</button>
+    </div>
+    <table id="tablaPagos">
+        <thead>
+            <tr>
+                <th>Cliente</th>
+                <th>Monto</th>
+                <th>Fecha de Pago</th>
+                <th>Registro Sistema</th>
+                <th class="no-print">Acción</th>
+            </tr>
+        </thead>
+        <tbody id="listaPagos"></tbody>
+    </table>
+    <button class="btn-print" onclick="window.print()">🖨️ Imprimir Historial (PDF)</button>
+</div>
+
+<script>
+    const PASS_MAESTRA = "Reintegra@2026";
+    let characteristicBT = null;
+
+    document.getElementById('fechaPago').valueAsDate = new Date();
+    document.addEventListener('DOMContentLoaded', mostrarPagos);
+
+    function validarCambioFecha() {
+        const inputFecha = document.getElementById('fechaPago');
+        if (inputFecha.readOnly) {
+            const pass = prompt("Contraseña para modificar la fecha:");
+            if (pass === PASS_MAESTRA) {
+                inputFecha.readOnly = false;
+                inputFecha.focus();
+            } else if (pass !== null) alert("Contraseña incorrecta.");
+        }
+    }
+
+    function registrarYProcesar() {
+        const clienteInput = document.getElementById('cliente');
+        const montoInput = document.getElementById('monto');
+        const fechaManual = document.getElementById('fechaPago').value;
+        
+        if (!clienteInput.value || !montoInput.value || !fechaManual) {
+            alert("Por favor, completa todos los campos.");
+            return;
+        }
+
+        const ahora = new Date();
+        const registroSistema = ahora.toLocaleDateString() + ' ' + ahora.toLocaleTimeString();
+
+        const nuevoPago = {
+            id: Date.now(),
+            cliente: clienteInput.value.toUpperCase(),
+            monto: parseFloat(montoInput.value).toLocaleString('es-MX', {minimumFractionDigits: 2}),
+            fechaManual: fechaManual,
+            registroSistema: registroSistema
+        };
+
+        let pagos = JSON.parse(localStorage.getItem('pagosDB')) || [];
+        pagos.unshift(nuevoPago);
+        localStorage.setItem('pagosDB', JSON.stringify(pagos));
+
+        clienteInput.value = '';
+        montoInput.value = '';
+        document.getElementById('fechaPago').valueAsDate = new Date();
+        document.getElementById('fechaPago').readOnly = true;
+        
+        mostrarPagos();
+
+        if (confirm("¿Desea imprimir el ticket Bluetooth ahora?")) {
+            imprimirReciboIndividualBT(nuevoPago);
+        }
+    }
+
+    function mostrarPagos() {
+        let pagos = JSON.parse(localStorage.getItem('pagosDB')) || [];
+        const lista = document.getElementById('listaPagos');
+        lista.innerHTML = '';
+        pagos.forEach(p => {
+            const fila = document.createElement('tr');
+            fila.innerHTML = `<td><strong>${p.cliente}</strong></td><td>$${p.monto}</td><td>${p.fechaManual}</td><td><span class="timestamp">${p.registroSistema}</span></td><td class="no-print"><button class="delete-btn" onclick="eliminarPago(${p.id})">Eliminar</button></td>`;
+            lista.appendChild(fila);
+        });
+    }
+
+    function eliminarPago(id) {
+        const password = prompt("Ingrese la contraseña para eliminar:");
+        if (password === PASS_MAESTRA) {
+            let pagos = JSON.parse(localStorage.getItem('pagosDB'));
+            pagos = pagos.filter(p => p.id !== id);
+            localStorage.setItem('pagosDB', JSON.stringify(pagos));
+            mostrarPagos();
+        } else if (password !== null) alert("Contraseña incorrecta.");
+    }
+
+    async function imprimirReciboIndividualBT(pago) {
+        let ticket = "\x1B\x40\x1B\x61\x01\x1B\x45\x01REINTEGRA 2026\nRECIBO DE PAGO\n\x1B\x45\x00--------------------------------\n\x1B\x61\x00";
+        ticket += `CLIENTE: ${pago.cliente}\nMONTO:   $${pago.monto}\nFECHA:   ${pago.fechaManual}\nFOLIO:   ${pago.id.toString().slice(-6)}\n--------------------------------\n\x1B\x61\x01`;
+        ticket += "REGISTRO: " + pago.registroSistema + "\n\n¡GRACIAS POR SU PAGO!\n\n\n\n";
+
+        try {
+            if (!characteristicBT) {
+                const device = await navigator.bluetooth.requestDevice({
+                    filters: [{ services: ['000018f0-0000-1000-8000-00805f9b34fb'] }],
+                    optionalServices: ['000018f0-0000-1000-8000-00805f9b34fb']
+                });
+                const server = await device.gatt.connect();
+                const service = await server.getPrimaryService('000018f0-0000-1000-8000-00805f9b34fb');
+                characteristicBT = await service.getCharacteristic('00002af1-0000-1000-8000-00805f9b34fb');
+            }
+            const encoder = new TextEncoder();
+            await characteristicBT.writeValue(encoder.encode(ticket));
+        } catch (error) {
+            console.error(error);
+            alert("Error: Revisa la conexión Bluetooth o usa HTTPS.");
+        }
+    }
+</script>
+</body>
+</html>
